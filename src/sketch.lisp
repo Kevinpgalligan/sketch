@@ -69,14 +69,6 @@
     :documentation "The sketch associated with this window.")
    (%closing :initform nil :accessor window-%closing)))
 
-;; Always enabled
-(defmethod kit.sdl2:render-enabled ((window sketch-window))
-  t)
-
-;; So don't do anything on SETF as well
-(defmethod (setf kit.sdl2:render-enabled) (value (window sketch-window))
-  value)
-
  ;;; Non trivial sketch writers
 
 (defmacro define-sketch-writer (slot &body body)
@@ -292,10 +284,23 @@
               (gl:bind-framebuffer :framebuffer 0))))))))
 
 (defmethod kit.sdl2:render :around ((win sketch-window))
-  (restart-case (call-next-method)
+  (restart-case
+      (handler-bind
+          ((error
+            (lambda (e)
+              ;; We need to ensure that rendering continues after an error so
+              ;; that we're not just left with the error screen. sdl2kit currently
+              ;; disables rendering after an error, so we undo that here.
+              (set-window-rendering! win t)
+              (error e))))
+        (call-next-method))
     (reset-sketch ()
       :report "Start the sketch from scratch, reinitializing its state and doing the setup again."
       (%reset-sketch (%sketch win)))))
+
+(defun set-window-rendering! (win v)
+  (setf (sdl2.kit:render-enabled win) v)
+  (setf (sdl2.kit:idle-render win) v))
 
 ;;; Support for resizable windows
 
@@ -527,10 +532,10 @@
 ;;; Control flow
 
 (defun stop-loop ()
-  (setf (sdl2.kit:idle-render (sketch-%window *sketch*)) nil))
+  (set-window-rendering! (sketch-%window *sketch*) nil))
 
 (defun start-loop (&optional (instance *sketch*))
-  (setf (sdl2.kit:idle-render (sketch-%window instance)) t))
+  (set-window-rendering! (sketch-%window instance) t))
 
 ;;; Backward compatibility.
 ;; Previously, the main `sketch` class inherited from
