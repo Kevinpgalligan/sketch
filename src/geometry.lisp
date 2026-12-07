@@ -159,11 +159,10 @@ Result should be between 0 and pi."
                      (vector-length v2))))))
 
 (defun calc-line-segments-interior-angle (l1 l2)
-  "Takes two line segments L1 and L2 attached end-to-end, and
-calculates the interior angle between them."
-  (let* ((intersect (intersect-lines l1 l2))
-         (v1 (point-subtract (line-start l1) intersect))
-         (v2 (point-subtract (line-end l2) intersect)))
+  "Takes two line segments L1 and L2 with the end of L1 attached to the start
+of L2, calculates the interior angle between them."
+  (let* ((v1 (point-subtract (line-start l1) (line-end l1)))
+         (v2 (point-subtract (line-end l2) (line-start l2))))
     (calc-interior-angle v1 v2)))
 
 (defun dot-product (v1 v2)

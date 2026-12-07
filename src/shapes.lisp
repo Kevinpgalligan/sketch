@@ -13,6 +13,11 @@
   "The minimum angle below which miter join starts to show visual artifacts
 or look ugly, and should be swapped for another join algorithm.")
 
+(defparameter *almost-parallel-threshold* 0.35
+  "If two lines are at least this close to being parallel, we don't try
+to calculate the join by intersecting them, as that can lead to floating
+point error - especially with single-precision floats.")
+
 (defun point (x y)
   (declare (type real x y))
   (let ((weight (or (pen-weight (env-pen *env*)) 1)))
@@ -122,16 +127,30 @@ or look ugly, and should be swapped for another join algorithm.")
       (t (error (format nil "Unknown join type '~a'" join-type))))))
 
 (defun miter-join (l1 l2 l1-left l1-right l2-left l2-right angle)
-  (declare (ignore l1 l2 angle))
-  (values (list (intersect-lines l1-left l2-left))
-          (list (intersect-lines l1-right l2-right))))
+  (declare (ignore l1 l2))
+  ;; When the lines are parallel or nearly parallel (i.e. the internal
+  ;; angle is near its maximum value of pi), it can lead to floating point
+  ;; error.
+  ;; See:
+  ;;   https://stackoverflow.com/a/19001961/1840198
+  ;; So instead, since the lines are end-to-end, we just take the
+  ;; endpoint of the first line.
+  (if (line-segments-almost-parallel? angle)
+      (values (list (second l1-left))
+              (list (second l1-right)))
+      (values (list (intersect-lines l1-left l2-left))
+              (list (intersect-lines l1-right l2-right)))))
+
+(defun line-segments-almost-parallel? (interior-angle)
+  (< (abs (- pi interior-angle)) *almost-parallel-threshold*))
 
 (defparameter *bevel-fallback-angle* (radians 20))
 
 (defun bevel-join (l1 l2 l1-left l1-right l2-left l2-right angle)
   (let ((v1 (line-as-vector l1))
         (v2 (line-as-vector l2))
-        (maybe-use-fallback? (< angle *bevel-fallback-angle*)))
+        (maybe-use-fallback? (< angle *bevel-fallback-angle*))
+        (should-try-intersect (not (line-segments-almost-parallel? angle))))
     ;; First, figure out whether it's a right or left turn.
     ;; To do this: convert to coordinate system where v1 points along
     ;; the positive x-axis. Then, if v2 is above the x-axis, we're at a
@@ -149,21 +168,30 @@ or look ugly, and should be swapped for another join algorithm.")
         ;; value being T) and begin a new one. The end points of L1
         ;; are used as the new start points, except the left & right
         ;; point should be swapped so that the polyline is filled properly
-        ;; by the new triangle strip. (Draw it to understand why).
+        ;; by the new triangle strip. (Drawing with pen & paper will help
+        ;; to understand why).
         (if (or (not maybe-use-fallback?)
                 (line-segments-intersect? l1-left l2-left))
-            (values (duplicate-list (list (intersect-lines l1-left l2-left)))
+            (values (duplicate-list
+                     ;; See comments elsewhere for why it's a bad idea to try
+                     ;; intersecting almost-parallel lines, this has caused bugs before.
+                     (if should-try-intersect
+                         (list (intersect-lines l1-left l2-left))
+                         (list (line-end l1-left))))
                     (list (line-end l1-right) (line-start l2-right))
                     nil)
             (values (list (line-end l1-left))
                     (list (line-end l1-right))
                     t))
-        ;; Right turn, so do the opposite.
+        ;; Right turn, so do the opposite. There should be a way of rewriting
+        ;; this to not duplicate so much code.
         (if (or (not maybe-use-fallback?)
                 (line-segments-intersect? l1-right l2-right))
             (values (list (line-end l1-left) (line-start l2-left))
                     (duplicate-list
-                     (list (intersect-lines l1-right l2-right)))
+                     (if should-try-intersect
+                         (list (intersect-lines l1-right l2-right))
+                         (list (line-end l1-right))))
                     nil)
             (values (list (line-end l1-left))
                     (list (line-end l1-right))
