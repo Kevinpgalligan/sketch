@@ -1,3 +1,14 @@
+;;; Testing as many features of Sketch as possible.
+;;;
+;;; To run this from the command line:
+;;;   $ sbcl --load supersketch.lisp
+;;;
+;;; Then, from the REPL:
+;;;   > (in-package supersketch)
+;;;
+;;; And to run the first test:
+;;;   > (run-super1)
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (ql:quickload 'sketch))
 
